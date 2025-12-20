@@ -1,3 +1,4 @@
+#include <cassert>
 #include <climits>
 #include <cstdint>
 #include <limits>
@@ -52,9 +53,8 @@ struct CompoundInt {
   // Unary operators
   constexpr CompoundInt operator+() const { return *this; }
   constexpr CompoundInt operator-() const {
-    if (lo == 0)
-      return {static_cast<High>(-hi), 0};
-    return {static_cast<High>(~hi), static_cast<Low>(-static_cast<High>(lo))};
+    CompoundInt tmp = *this;
+    return ++(~tmp);
   }
   constexpr CompoundInt operator~() const { return {~hi, ~lo}; }
 
@@ -120,7 +120,7 @@ struct CompoundInt {
     ubase b_hi = static_cast<ubase>(rhs.hi);
 
     // Calculate bit widths dynamically
-    constexpr int total_bits = sizeof(Low) * 8;
+    constexpr int total_bits = sizeof(Low) * CHAR_BIT;
     constexpr int half_bits = total_bits / 2;
 
     // Create a mask for the lower half of the bits
@@ -166,8 +166,8 @@ struct CompoundInt {
   }
   constexpr friend CompoundInt operator/(const CompoundInt &lhs,
                                          const CompoundInt &rhs) {
-    if (rhs.lo == 0 && rhs.hi == 0)
-      return {0, 0}; // Undefined behavior
+    assert((rhs.lo != 0 || rhs.hi != 0) && "Cannot divide by zero");
+
     bool neg_result = (lhs.hi < 0) != (rhs.hi < 0);
     auto a = lhs.hi < 0 ? -lhs : lhs;
     auto b = rhs.hi < 0 ? -rhs : rhs;
@@ -225,7 +225,7 @@ struct CompoundInt {
   constexpr CompoundInt &operator<<=(int shift) {
     if (shift == 0)
       return *this;
-    constexpr int bits = sizeof(Low) * 8;
+    constexpr int bits = sizeof(Low) * CHAR_BIT;
     using ubase = Low;
 
     if (shift >= bits * 2) {
@@ -247,7 +247,7 @@ struct CompoundInt {
   constexpr CompoundInt &operator>>=(int shift) {
     if (shift == 0)
       return *this;
-    constexpr int bits = sizeof(Low) * 8;
+    constexpr int bits = sizeof(Low) * CHAR_BIT;
     using ubase = Low;
 
     if (shift >= bits * 2) {
@@ -308,7 +308,8 @@ private:
 
       // Manual long division for the remainder
       ubase q_lo = 0, r_lo = r_hi;
-      for (int i = 63; i >= 0; --i) {
+      constexpr int digits = sizeof(Low) * CHAR_BIT;
+      for (int i = (digits - 1); i >= 0; --i) {
         r_lo = (r_lo << 1) | ((dvd_lo >> i) & 1);
         if (r_lo >= div_lo) {
           r_lo -= div_lo;
@@ -324,7 +325,7 @@ private:
     CompoundInt quotient{0, 0};
     CompoundInt remainder{0, 0};
 
-    constexpr int bits = sizeof(Low) * 8;
+    constexpr int bits = sizeof(Low) * CHAR_BIT;
     for (int i = bits * 2 - 1; i >= 0; --i) {
       remainder <<= 1;
 
@@ -422,8 +423,8 @@ public:
     return Num(HighLimits::max(), LowLimits::max());
   }
 
-  // Total bits minus sign bit
-  static constexpr int digits = (sizeof(Num) * CHAR_BIT) - (is_signed ? 1 : 0);
+  static constexpr int digits =
+      std::numeric_limits<High>::digits + std::numeric_limits<Low>::digits;
 
   static constexpr int digits10 = (digits * 301) / 1000;
 
