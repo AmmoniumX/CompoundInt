@@ -30,16 +30,16 @@ template <typename T> struct make_signed {
 
 template <typename T> using make_signed_t = typename make_signed<T>::type;
 
-template <typename T> struct is_arithmetic {
-  static constexpr bool value = std::is_arithmetic_v<T>;
+template <typename T> struct is_integral {
+  static constexpr bool value = std::is_integral_v<T>;
 };
 
 template <typename T>
-static constexpr bool is_arithmetic_v = is_arithmetic<T>::value;
+static constexpr bool is_integral_v = is_integral<T>::value;
 
 template <typename High, typename Low>
-  requires(sizeof(High) == sizeof(Low) && is_arithmetic_v<High> &&
-           is_arithmetic_v<Low> && is_unsigned_v<Low> &&
+  requires(sizeof(High) == sizeof(Low) && is_integral_v<High> &&
+           is_integral_v<Low> && is_unsigned_v<Low> &&
            (is_signed_v<High> || is_unsigned_v<High>))
 struct CompoundInt {
   High hi;
@@ -362,7 +362,7 @@ private:
 };
 
 template <typename High, typename Low>
-struct is_arithmetic<CompoundInt<High, Low>> {
+struct is_integral<CompoundInt<High, Low>> {
   static constexpr bool value = true;
 };
 
