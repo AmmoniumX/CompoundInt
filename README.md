@@ -14,15 +14,16 @@ CompoundInt is a header-only library: simply copy the header file to your projec
 ```cpp
 #include "CompoundInt.hpp"
 #include <iostream>
-#include <cstdint> // For uint64_t
+#include <cstdint>
 
 int main() {
-    // Example: Creating a 256-bit integer using two int128_t
-    using int128_t = CompoundInt::int128_t;
-    using int256_t = CompoundInt::CompoundInt<int128_t>;
+    // Example: Creating a 256-bit integer using signed int128_t and unsigned uint128_t
+    using int128_t = CompoundInt::CompoundInt<int64_t, uint64_t>;
+    using uint128_t = CompoundInt::CompoundInt<uint64_t, int64_t>;
+    using int256_t = CompoundInt::CompoundInt<int128_t, uint128_t>;
     
     // create nested large int by setting low and high pairs
-    int256_t very_large_int{int128_t{123, 456}, int128_t{789, 012}};
+    int256_t very_large_int{int128_t{123, 456}, uint128_t{789, 012}};
 
     /* you can perform any arithmetic operation you want with these types... */
 }

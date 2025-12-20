@@ -5,6 +5,20 @@
 #include <utility>
 
 namespace CompoundInt {
+
+template <typename T> struct is_unsigned {
+  static constexpr bool value = std::is_unsigned_v<T>;
+};
+
+template <typename T>
+static constexpr bool is_unsigned_v = is_unsigned<T>::value;
+
+template <typename T> struct is_signed {
+  static constexpr bool value = std::is_signed_v<T>;
+};
+
+template <typename T> static constexpr bool is_signed_v = is_signed<T>::value;
+
 template <typename T> struct make_unsigned {
   using type = std::make_unsigned_t<T>;
 };
@@ -23,26 +37,26 @@ template <typename T> struct is_arithmetic {
 template <typename T>
 static constexpr bool is_arithmetic_v = is_arithmetic<T>::value;
 
-template <typename base>
-  requires(is_arithmetic_v<base>)
+template <typename High, typename Low>
+  requires(sizeof(High) == sizeof(Low) && is_arithmetic_v<High> &&
+           is_arithmetic_v<Low> && is_unsigned_v<Low> &&
+           (is_signed_v<High> || is_unsigned_v<High>))
 struct CompoundInt {
-  base lo, hi;
+  High hi;
+  Low lo;
 
   // Constructors
-  constexpr CompoundInt() : lo(0), hi(0) {}
-  constexpr CompoundInt(base l, base h) : lo(l), hi(h) {}
-  constexpr CompoundInt(base val) : lo(val), hi(val < 0 ? -1 : 0) {}
+  constexpr CompoundInt() : hi(0), lo(0) {}
+  constexpr CompoundInt(High hi, Low lo) : hi(hi), lo(lo) {}
 
   // Unary operators
   constexpr CompoundInt operator+() const { return *this; }
   constexpr CompoundInt operator-() const {
     if (lo == 0)
-      return {0, static_cast<base>(-hi)};
-    return {static_cast<base>(-lo), static_cast<base>(~hi)};
+      return {static_cast<High>(-hi), 0};
+    return {static_cast<High>(~hi), static_cast<Low>(-static_cast<High>(lo))};
   }
-  constexpr CompoundInt operator~() const {
-    return {static_cast<base>(~lo), static_cast<base>(~hi)};
-  }
+  constexpr CompoundInt operator~() const { return {~hi, ~lo}; }
 
   // Pre/post increment/decrement
   constexpr CompoundInt &operator++() {
@@ -68,11 +82,9 @@ struct CompoundInt {
 
   // Addition
   constexpr CompoundInt &operator+=(const CompoundInt &rhs) {
-    using ubase = std::make_unsigned_t<base>;
-    ubase old_lo = static_cast<ubase>(lo);
-    lo = static_cast<base>(old_lo + static_cast<ubase>(rhs.lo));
-    hi = static_cast<base>(hi + rhs.hi +
-                           (static_cast<ubase>(lo) < old_lo ? 1 : 0));
+    Low old_lo = lo;
+    lo = static_cast<Low>(old_lo + rhs.lo);
+    hi = static_cast<High>(hi + rhs.hi + (lo < old_lo ? 1 : 0));
     return *this;
   }
   constexpr friend CompoundInt operator+(CompoundInt lhs,
@@ -82,11 +94,9 @@ struct CompoundInt {
 
   // Subtraction
   constexpr CompoundInt &operator-=(const CompoundInt &rhs) {
-    using ubase = std::make_unsigned_t<base>;
-    ubase old_lo = static_cast<ubase>(lo);
-    lo = static_cast<base>(old_lo - static_cast<ubase>(rhs.lo));
-    hi = static_cast<base>(hi - rhs.hi -
-                           (static_cast<ubase>(lo) > old_lo ? 1 : 0));
+    Low old_lo = static_cast<Low>(lo);
+    lo = static_cast<Low>(old_lo - rhs.lo);
+    hi = static_cast<High>(hi - rhs.hi - (lo > old_lo ? 1 : 0));
     return *this;
   }
   constexpr friend CompoundInt operator-(CompoundInt lhs,
@@ -102,7 +112,7 @@ struct CompoundInt {
 
   constexpr friend CompoundInt operator*(const CompoundInt &lhs,
                                          const CompoundInt &rhs) {
-    using ubase = make_unsigned_t<base>;
+    using ubase = Low;
 
     ubase a_lo = static_cast<ubase>(lhs.lo);
     ubase a_hi = static_cast<ubase>(lhs.hi);
@@ -110,7 +120,7 @@ struct CompoundInt {
     ubase b_hi = static_cast<ubase>(rhs.hi);
 
     // Calculate bit widths dynamically
-    constexpr int total_bits = sizeof(base) * 8;
+    constexpr int total_bits = sizeof(Low) * 8;
     constexpr int half_bits = total_bits / 2;
 
     // Create a mask for the lower half of the bits
@@ -146,7 +156,7 @@ struct CompoundInt {
     ubase res_hi = p11 + (middle >> half_bits) + carry;
     res_hi += (a_hi * b_lo) + (a_lo * b_hi);
 
-    return {static_cast<base>(res_lo), static_cast<base>(res_hi)};
+    return {static_cast<High>(res_hi), static_cast<Low>(res_lo)};
   }
 
   // Division and modulo
@@ -215,18 +225,18 @@ struct CompoundInt {
   constexpr CompoundInt &operator<<=(int shift) {
     if (shift == 0)
       return *this;
-    constexpr int bits = sizeof(base) * 8;
-    using ubase = std::make_unsigned_t<base>;
+    constexpr int bits = sizeof(Low) * 8;
+    using ubase = Low;
 
     if (shift >= bits * 2) {
       lo = hi = 0;
     } else if (shift >= bits) {
-      hi = lo << (shift - bits);
+      hi = static_cast<High>(static_cast<ubase>(lo) << (shift - bits));
       lo = 0;
     } else {
-      hi = static_cast<base>((static_cast<ubase>(hi) << shift) |
+      hi = static_cast<High>((static_cast<ubase>(hi) << shift) |
                              (static_cast<ubase>(lo) >> (bits - shift)));
-      lo = static_cast<base>(static_cast<ubase>(lo) << shift);
+      lo = static_cast<Low>(static_cast<ubase>(lo) << shift);
     }
     return *this;
   }
@@ -237,8 +247,8 @@ struct CompoundInt {
   constexpr CompoundInt &operator>>=(int shift) {
     if (shift == 0)
       return *this;
-    constexpr int bits = sizeof(base) * 8;
-    using ubase = std::make_unsigned_t<base>;
+    constexpr int bits = sizeof(Low) * 8;
+    using ubase = Low;
 
     if (shift >= bits * 2) {
       lo = hi = (hi < 0) ? -1 : 0;
@@ -246,8 +256,8 @@ struct CompoundInt {
       lo = hi >> (shift - bits);
       hi = (hi < 0) ? -1 : 0;
     } else {
-      lo = static_cast<base>((static_cast<ubase>(lo) >> shift) |
-                             (static_cast<ubase>(hi) << (bits - shift)));
+      lo = static_cast<Low>((static_cast<ubase>(lo) >> shift) |
+                            (static_cast<ubase>(hi) << (bits - shift)));
       hi >>= shift;
     }
     return *this;
@@ -260,22 +270,22 @@ struct CompoundInt {
   constexpr auto operator<=>(const CompoundInt &rhs) const {
     if (hi != rhs.hi)
       return hi <=> rhs.hi;
-    using ubase = std::make_unsigned_t<base>;
+    using ubase = Low;
     return static_cast<ubase>(lo) <=> static_cast<ubase>(rhs.lo);
   }
   constexpr bool operator==(const CompoundInt &rhs) const = default;
 
   // Conversion operators
   explicit constexpr operator bool() const { return lo != 0 || hi != 0; }
-  explicit constexpr operator base() const { return lo; }
+  explicit constexpr operator Low() const { return lo; }
 
 private:
   static constexpr std::pair<CompoundInt, CompoundInt>
   divmod_unsigned(const CompoundInt &dividend, const CompoundInt &divisor) {
-    using ubase = std::make_unsigned_t<base>;
+    using ubase = Low;
 
     if (divisor.hi == 0 && divisor.lo == 0)
-      return {0, 0}; // Undefined behavior
+      return {{0, 0}, {0, 0}}; // Undefined behavior
 
     // Fast path for divisor fitting in base type
     if (divisor.hi == 0) {
@@ -284,8 +294,9 @@ private:
       if (dividend.hi == 0) {
         // Both fit in base type
         ubase dvd_lo = static_cast<ubase>(dividend.lo);
-        return {{static_cast<base>(dvd_lo / div_lo), 0},
-                {static_cast<base>(dvd_lo % div_lo), 0}};
+        return {{0, static_cast<Low>(dvd_lo /
+                                     div_lo)}, // Quotient: {hi=0, lo=quotient}
+                {0, static_cast<Low>(dvd_lo % div_lo)}};
       }
 
       // Dividend is larger - do proper division
@@ -305,15 +316,15 @@ private:
         }
       }
 
-      return {{static_cast<base>(q_lo), static_cast<base>(q_hi)},
-              {static_cast<base>(r_lo), 0}};
+      return {{static_cast<High>(q_hi), static_cast<Low>(q_lo)},
+              {0, static_cast<Low>(r_lo)}};
     }
 
     // General case - full 128-bit division
     CompoundInt quotient{0, 0};
     CompoundInt remainder{0, 0};
 
-    constexpr int bits = sizeof(base) * 8;
+    constexpr int bits = sizeof(Low) * 8;
     for (int i = bits * 2 - 1; i >= 0; --i) {
       remainder <<= 1;
 
@@ -339,9 +350,9 @@ private:
       if (do_subtract) {
         remainder -= divisor;
         if (i >= bits) {
-          quotient.hi |= base(1) << (i - bits);
+          quotient.hi |= Low(1) << (i - bits);
         } else {
-          quotient.lo |= base(1) << i;
+          quotient.lo |= Low(1) << i;
         }
       }
     }
@@ -350,41 +361,52 @@ private:
   }
 };
 
-template <typename Base> struct is_arithmetic<CompoundInt<Base>> {
+template <typename High, typename Low>
+struct is_arithmetic<CompoundInt<High, Low>> {
   static constexpr bool value = true;
 };
 
-template <typename Base> struct make_unsigned<CompoundInt<Base>> {
-  using type = CompoundInt<typename make_unsigned<Base>::type>;
+template <typename High, typename Low>
+struct is_unsigned<CompoundInt<High, Low>> {
+  static constexpr bool value = is_unsigned_v<High>;
 };
 
-template <typename Base> struct make_signed<CompoundInt<Base>> {
-  using type = CompoundInt<typename make_signed<Base>::type>;
+template <typename High, typename Low>
+struct is_signed<CompoundInt<High, Low>> {
+  static constexpr bool value = is_signed_v<High>;
+};
+
+template <typename High, typename Low>
+struct make_unsigned<CompoundInt<High, Low>> {
+  using type = CompoundInt<typename make_unsigned<High>::type, Low>;
+};
+
+template <typename High, typename Low>
+struct make_signed<CompoundInt<High, Low>> {
+  using type = CompoundInt<typename make_signed<High>::type, Low>;
 };
 
 // Type alias for common usage
-using int128_t = CompoundInt<int64_t>;
-using int_least128_t = CompoundInt<int_least64_t>;
-using uint128_t = CompoundInt<uint64_t>;
-using uint_least128_t = CompoundInt<uint_least64_t>;
+using int128_t = CompoundInt<int64_t, uint64_t>;
+using int_least128_t = CompoundInt<int_least64_t, uint_least64_t>;
+using uint128_t = CompoundInt<uint64_t, uint64_t>;
+using uint_least128_t = CompoundInt<uint_least64_t, uint_least64_t>;
 
 } // namespace CompoundInt
 
 // std::numeric_limits specialization
 namespace std {
 
-template <typename Base> class numeric_limits<CompoundInt::CompoundInt<Base>> {
+template <typename High, typename Low>
+class numeric_limits<CompoundInt::CompoundInt<High, Low>> {
 private:
-  using Num = CompoundInt::CompoundInt<Base>;
-  using BaseLimits = std::numeric_limits<Base>;
-
-  // Helper to get the unsigned version of the base for the 'lo' part
-  using ubase = typename CompoundInt::make_unsigned_t<Base>;
-  using ubaseLimits = std::numeric_limits<ubase>;
+  using Num = CompoundInt::CompoundInt<High, Low>;
+  using HighLimits = std::numeric_limits<High>;
+  using LowLimits = std::numeric_limits<Low>;
 
 public:
   static constexpr bool is_specialized = true;
-  static constexpr bool is_signed = BaseLimits::is_signed;
+  static constexpr bool is_signed = HighLimits::is_signed;
   static constexpr bool is_integer = true;
   static constexpr bool is_exact = true;
   static constexpr bool is_bounded = true;
@@ -392,12 +414,12 @@ public:
 
   static constexpr Num min() noexcept {
     // Smallest value: Min of high part, 0 in low part (e.g., 0x8000...0000)
-    return Num(BaseLimits::min(), ubase(0));
+    return Num(HighLimits::min(), Low(0));
   }
 
   static constexpr Num max() noexcept {
     // Largest value: Max of high part, Max of low part (e.g., 0x7FFF...FFFF)
-    return Num(BaseLimits::max(), ubaseLimits::max());
+    return Num(HighLimits::max(), LowLimits::max());
   }
 
   // Total bits minus sign bit
@@ -418,8 +440,6 @@ public:
   static constexpr bool has_infinity = false;
   static constexpr bool has_quiet_NaN = false;
   static constexpr bool has_signaling_NaN = false;
-  static constexpr float_denorm_style has_denorm = denorm_absent;
-  static constexpr bool has_denorm_loss = false;
   static constexpr bool is_iec559 = false;
   static constexpr bool tinyness_before = false;
   static constexpr float_round_style round_style = round_toward_zero;
@@ -427,6 +447,5 @@ public:
   static constexpr Num infinity() noexcept { return Num(0); }
   static constexpr Num quiet_NaN() noexcept { return Num(0); }
   static constexpr Num signaling_NaN() noexcept { return Num(0); }
-  static constexpr Num denorm_min() noexcept { return Num(0); }
 };
 } // namespace std
